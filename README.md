@@ -2,8 +2,10 @@
 
 A small full-stack app that turns end-of-day stock data into a short, fact-only brief for the stocks on a watchlist. It reports numbers and rule-based flags. It never says buy, sell or hold, gives targets or makes predictions.
 
-- **Live app:** _<add your Vercel URL>_
-- **API docs (Swagger):** _<API URL>/docs_
+- **Live app:** https://mini-morning-brief-nydo.vercel.app
+- **API docs (Swagger):** https://mini-morning-brief-h3vx.vercel.app/docs
+- **NestJS API:** https://mini-morning-brief-h3vx.vercel.app (health: [`/health`](https://mini-morning-brief-h3vx.vercel.app/health))
+- **Python import worker:** https://mini-morning-brief-psi.vercel.app (health: [`/health`](https://mini-morning-brief-psi.vercel.app/health))
 
 | Part | Stack | Folder |
 | --- | --- | --- |
