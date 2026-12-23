@@ -1,0 +1,61 @@
+# docker compose up --build  →  web on http://localhost:3000, API docs on http://localhost:4000/docs
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: brief
+      POSTGRES_PASSWORD: brief
+      POSTGRES_DB: morning_brief
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U brief -d morning_brief"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgres://brief:brief@db:5432/morning_brief
+      # Local-only value. Real deployments set their own secret.
+      JWT_SECRET: ${JWT_SECRET:-docker-local-only-secret-0123456789abcdef}
+      CORS_ORIGINS: http://localhost:3000
+      COOKIE_SECURE: "false"
+      PORT: 4000
+    ports:
+      - "4000:4000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/health || exit 1"]
+      interval: 3s
+      retries: 30
+
+  # The Python command-line importer. Optional: the web app's Import page does the same job.
+  #   docker compose --profile cli-import up importer
+  importer:
+    build: ./importer
+    profiles: ["cli-import"]
+    environment:
+      DATABASE_URL: postgres://brief:brief@db:5432/morning_brief
+    volumes:
+      - ./data:/data:ro
+    command: ["/data/prices.csv"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./web
+      args:
+        API_URL: http://api:4000
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:

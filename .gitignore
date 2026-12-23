@@ -1,0 +1,50 @@
+# Dependencies and build output (any folder)
+node_modules/
+dist/
+build/
+out/
+.next/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets: only the examples are committed
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Logs and tooling
+*.log
+npm-debug.log*
+.vercel
+.turbo
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# AI assistant / agent tooling (never committed)
+.agents/
+.claude/
+.cursor/
+.codex/
+.gemini/
+.github/copilot-instructions.md
+.mcp.json
+.impeccable/
+.gstack/
+graphify-out/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+skills-lock.json
