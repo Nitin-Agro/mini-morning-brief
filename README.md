@@ -274,4 +274,4 @@ Pushing to `main` redeploys all three projects automatically.
 
 ## Time spent
 
-_<fill in: roughly N hours>_
+About 10 hours in total.
