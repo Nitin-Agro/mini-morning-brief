@@ -1,18 +1,13 @@
-import { type INestApplication, ValidationPipe } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
-import { AppModule } from './app.module.js';
 import { SESSION_COOKIE } from './auth/auth.guard.js';
 import { HttpExceptionFilter } from './common/http-exception.filter.js';
-import { loadConfig } from './config.js';
+import type { AppConfig } from './config.js';
 
-/** Builds a fully configured app; shared by the local server and the serverless entry point. */
-export async function createApp(): Promise<INestApplication> {
-  const config = loadConfig();
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: false });
-
+/** Applies security, validation, error handling and Swagger to a newly created app. */
+export function configureApp(app: NestExpressApplication, config: AppConfig): void {
   app.useSecurityHeaders();
   // Behind Vercel/Render's proxy: trust X-Forwarded-For so rate limits apply per client, not per proxy.
   app.set('trust proxy', 1);
@@ -41,6 +36,4 @@ export async function createApp(): Promise<INestApplication> {
   SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, document), {
     swaggerOptions: { withCredentials: true, persistAuthorization: true },
   });
-
-  return app;
 }
