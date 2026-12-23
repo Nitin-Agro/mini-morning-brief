@@ -7,8 +7,8 @@ A small full-stack app that turns end-of-day stock data into a short, fact-only 
 
 | Part | Stack | Folder |
 | --- | --- | --- |
-| Data import (in-app job) | NestJS background job + Import page | [`api/src/imports/`](api/src/imports), [`web/src/components/import/`](web/src/components/import) |
-| Data import (command line) | Python 3.13, psycopg 3 | [`importer/`](importer) |
+| Data import (the only code that writes prices) | Python 3.13, psycopg 3, Flask worker + command line | [`importer/`](importer) |
+| Import jobs and review sheet | NestJS job queue + Import page | [`api/src/imports/`](api/src/imports), [`web/src/components/import/`](web/src/components/import) |
 | Brief engine + API | NestJS 12, TypeScript, `pg`, Swagger | [`api/`](api) |
 | Web app | Next.js 16, React 19, Tailwind 4, shadcn/ui (Base UI), Motion, TanStack Query | [`web/`](web) |
 | Database | PostgreSQL 17 (Neon in production) | [`api/migrations/`](api/migrations) |
@@ -43,14 +43,17 @@ You need Node 24+, Python 3.12+ and a Postgres database.
 ```bash
 # 1. API: install, migrate, start (http://localhost:4000)
 cd api
-cp .env.example .env            # then set DATABASE_URL and JWT_SECRET
+cp .env.example .env            # then set DATABASE_URL, JWT_SECRET and IMPORTER_SECRET
 npm install
 npm run migrate
 npm run start:dev
 
-# 2. Import the sample data (from the repo root, in another terminal)
+# 2. Python import worker (http://localhost:5000), in another terminal.
+#    Use the same DATABASE_URL and IMPORTER_SECRET as the API.
 cd importer
 pip install -r requirements.txt
+DATABASE_URL=postgres://... IMPORTER_SECRET=... flask --app app run --port 5000
+#    Or load the sample data straight from the command line:
 DATABASE_URL=postgres://... python import_prices.py ../data/prices.csv
 
 # 3. Web app (http://localhost:3000)
@@ -62,8 +65,8 @@ npm run dev                     # API_URL defaults to http://localhost:4000
 ### Tests
 
 ```bash
-cd api && npm test                                   # brief engine (Vitest)
-cd importer && python -m unittest discover -s tests  # row validation + duplicate handling
+cd api && npm test                                   # brief engine, import hand-off (Vitest)
+cd importer && python -m unittest discover -s tests  # row validation, duplicates, worker auth and jobs
 ```
 
 GitHub Actions runs the type check, the tests and both builds on every push ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
@@ -74,23 +77,26 @@ GitHub Actions runs the type check, the tests and both builds on every push ([`.
 
 ### 1. Import
 
-There are two ways in, and both write the same tables under the same rules:
+All importing is done by one Python package, [`importer/`](importer). It is the only code that validates rows and writes prices, and it can be started in two ways:
 
-- **In the app:** `POST /imports` takes a CSV upload, stores it as a `queued` job in `import_runs`, and answers `202` straight away. The job then runs in the background: it validates the rows, takes an advisory lock so two imports can't interleave, and upserts everything in one transaction. The web app polls `GET /imports/:id` until the job has `succeeded` or `failed`.
-  - On Vercel, `waitUntil` keeps the function alive until the job finishes.
-  - A job left `queued` or `running` for more than 5 minutes is marked `failed`, so a crashed job never stays "running" forever.
+- **From the web app, as a background job.**
+  1. `POST /imports` (NestJS) takes the CSV upload, stores it in `import_runs` as a `queued` job and answers `202` straight away.
+  2. The API then calls the **Python import worker** ([`importer/app.py`](importer/app.py), a small Flask service) with the job id, authenticated with a shared secret (`IMPORTER_SECRET`).
+  3. The worker claims the job (a conditional `UPDATE`, so a job never runs twice), validates the rows, takes an advisory lock so two imports can't interleave, upserts everything in one transaction and writes the result back to the job.
+  4. The web app polls `GET /imports/:id` until the job has `succeeded` or `failed`.
+  - If the worker can't be reached, the API marks the job `failed` with a clear message. A job left `queued` or `running` for more than 5 minutes is also marked `failed`, so nothing stays "running" forever.
   - Web uploads keep their file in `import_runs.payload`, so `GET /imports/:id/file` can return it for **Repair and re-import**.
-  - Code: [`api/src/imports/`](api/src/imports).
-- **On the command line:** the Python script [`importer/import_prices.py`](importer/import_prices.py), as the assignment asks. It is the natural fit for a scheduled overnight load.
+  - The NestJS side ([`api/src/imports/`](api/src/imports)) only queues jobs and reports on them. It never parses a row.
+- **From the command line:** [`importer/import_prices.py`](importer/import_prices.py), for files outside the app, such as a scheduled overnight load. Its runs land in the same import history.
 
-The TypeScript validation in [`csv-import.ts`](api/src/imports/csv-import.ts) mirrors [`validation.py`](importer/validation.py), and both test suites check the sample file gives the same 441 rows and the same 4 skipped lines. The database `CHECK` constraints are the final safeguard behind both.
+The database `CHECK` constraints are the final safeguard behind the importer.
 
 **Review before import.** In the web app a chosen file opens first as a sheet at `/import/review`, so bad rows can be fixed before anything is written:
-- The browser checks each cell against the same rules ([`csv-sheet.ts`](web/src/lib/csv-sheet.ts)) and marks the exact cell that is wrong. The server still validates everything again on import.
+- While you edit, the browser previews the importer's rules ([`csv-sheet.ts`](web/src/lib/csv-sheet.ts)) and marks the exact cell that is wrong, so you can fix it as you type. This is only a preview: on import, the Python worker validates every row again and decides what is written.
 - You can edit in the cell or in the formula bar, insert, duplicate, clear and delete rows (right-click a row), paste a block straight from Excel or Google Sheets, undo and redo, jump between problems, show problem rows only, and download the fixed CSV.
 - Only the visible rows are rendered, so a 4 MB file stays responsive.
 
-#### Python importer
+#### How the importer works
 
 1. It reads the CSV from a path or a URL and checks that the header has every expected column.
 2. It validates each row in [`validation.py`](importer/validation.py): a real `YYYY-MM-DD` date, a valid symbol, a non-empty name and sector, positive prices, a whole-number volume, `high ≥ low`, and open and close inside the day's range.
@@ -98,7 +104,7 @@ The TypeScript validation in [`csv-import.ts`](api/src/imports/csv-import.ts) mi
 4. It writes everything in **one transaction**:
    - instruments are upserted;
    - prices use `INSERT … ON CONFLICT (symbol, trade_date) DO UPDATE … WHERE values differ`;
-   - one row is recorded in `import_runs`, including the full list of skipped rows as JSON.
+   - the run is recorded in `import_runs` (the queued job for an upload, a new row for the command line), including the full list of skipped rows as JSON.
 
 **Running it twice creates no duplicates.** The primary key `(symbol, trade_date)` makes that impossible, and the conditional update means a second run reports `0 inserted, 0 updated, 441 unchanged`.
 
@@ -208,6 +214,7 @@ The brief response also includes counts per flag level, a per-sector up/down sum
   - every query parameterised;
   - LIKE wildcards escaped in search;
   - the `?next=` redirect limited to same-site paths.
+- The Python import worker is reachable on the internet, but every call except `/health` must carry the shared `IMPORTER_SECRET` (compared in constant time). It refuses everything if that secret is missing or shorter than 32 characters. The requests carry only a job id, never data.
 - No secrets are in the repository; see `.env.example`.
 
 **Plain SQL with `pg` instead of an ORM.** The brief query relies on a window function, and the schema is small. Plain SQL keeps every query visible and easy to explain. Migrations are plain `.sql` files applied by a ~50-line runner ([`api/scripts/migrate.ts`](api/scripts/migrate.ts)). It records what has run in `schema_migrations`, runs each file in a transaction, and takes an advisory lock so two instances starting together can't both migrate.
@@ -231,19 +238,26 @@ Motion follows a few rules:
 
 ## Deploying (Vercel + Neon)
 
+Three Vercel projects from the same repo, one per folder, plus a Neon database.
+
 1. **Database:** create a free Neon Postgres project and copy its connection string (it includes `sslmode=require`).
 2. **Schema, from your machine:**
    ```bash
    cd api && DATABASE_URL="<neon url>" npm run migrate
    ```
-   Then load the data, either on the live site's **Import** page, or from your machine with
+3. **Secrets:** generate two different values, for example with `openssl rand -base64 48`: one for `JWT_SECRET`, one for `IMPORTER_SECRET`.
+4. **Import worker on Vercel (Python):**
+   - Import the repo and set **Root Directory** to `importer`. Vercel detects Flask from `app.py`.
+   - Environment variables: `DATABASE_URL`, `IMPORTER_SECRET`.
+   - Check `https://<worker>.vercel.app/health` returns `{"status":"ok"}`.
+5. **API on Vercel:**
+   - Import the repo again with **Root Directory** set to `api`. Vercel detects NestJS from `src/main.ts`.
+   - Environment variables: `DATABASE_URL`, `JWT_SECRET`, `NODE_ENV=production`, `IMPORTER_URL=<worker URL>`, `IMPORTER_SECRET` (the same value as the worker), `CORS_ORIGINS=<web URL>`.
+6. **Web app on Vercel:** import the repo a third time with **Root Directory** set to `web`. Set `API_URL=<API URL>`, then deploy.
+7. **Load the data:** upload `data/prices.csv` on the live site's **Import** page. Or, from your machine:
    `cd importer && DATABASE_URL="<neon url>" python import_prices.py ../data/prices.csv`.
-3. **API project on Vercel:**
-   - Import the repo and set **Root Directory** to `api`. Vercel detects NestJS from `src/main.ts`.
-   - Environment variables: `DATABASE_URL`, `JWT_SECRET` (for example `openssl rand -base64 48`), `NODE_ENV=production`, `CORS_ORIGINS=<web URL>`.
-4. **Web project on Vercel:** import the same repo with **Root Directory** set to `web`. Set `API_URL=<API project URL>`, then deploy.
 
-Pushing to `main` redeploys both projects automatically.
+Pushing to `main` redeploys all three projects automatically.
 
 ---
 

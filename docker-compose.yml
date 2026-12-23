@@ -22,18 +22,36 @@ services:
       CORS_ORIGINS: http://localhost:3000
       COOKIE_SECURE: "false"
       PORT: 4000
+      IMPORTER_URL: http://importer-worker:5000
+      IMPORTER_SECRET: ${IMPORTER_SECRET:-docker-local-only-importer-secret-0123456789}
     ports:
       - "4000:4000"
     depends_on:
       db:
+        condition: service_healthy
+      importer-worker:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:4000/health || exit 1"]
       interval: 3s
       retries: 30
 
-  # The Python command-line importer. Optional: the web app's Import page does the same job.
-  #   docker compose --profile cli-import up importer
+  # The Python import worker: validates and writes every file uploaded in the web app.
+  importer-worker:
+    build: ./importer
+    environment:
+      DATABASE_URL: postgres://brief:brief@db:5432/morning_brief
+      IMPORTER_SECRET: ${IMPORTER_SECRET:-docker-local-only-importer-secret-0123456789}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 3s
+      retries: 30
+
+  # The same Python code from the command line, for files outside the app:
+  #   docker compose --profile cli-import run --rm importer
   importer:
     build: ./importer
     profiles: ["cli-import"]
@@ -41,7 +59,7 @@ services:
       DATABASE_URL: postgres://brief:brief@db:5432/morning_brief
     volumes:
       - ./data:/data:ro
-    command: ["/data/prices.csv"]
+    command: ["python", "import_prices.py", "/data/prices.csv"]
     depends_on:
       api:
         condition: service_healthy

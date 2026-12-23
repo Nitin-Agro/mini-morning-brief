@@ -1,0 +1,2 @@
+# Only needed to serve the worker from the Docker image (Vercel runs app.py itself).
+gunicorn==27.0.1

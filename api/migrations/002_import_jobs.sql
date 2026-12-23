@@ -10,7 +10,7 @@ ALTER TABLE import_runs
   ADD COLUMN rows_unchanged INTEGER NOT NULL DEFAULT 0,
   ADD COLUMN error          TEXT,
   ADD COLUMN requested_by   UUID REFERENCES users(id) ON DELETE SET NULL,
-  -- The uploaded CSV, held only until the job has processed it.
+  -- The uploaded CSV, read by the Python import worker and kept for "Repair and re-import".
   ADD COLUMN payload        TEXT;
 
 CREATE INDEX import_runs_started_at_idx ON import_runs (started_at DESC);

@@ -1,9 +1,10 @@
 /**
  * Spreadsheet model for reviewing a price CSV before it is imported.
  *
- * The checks mirror the server's rules (api/src/imports/csv-import.ts), but point at the
- * exact cell that is wrong so it can be fixed in place. The server still validates
- * everything again on import; this is only for fast feedback while editing.
+ * The checks are a preview of the Python importer's rules (importer/validation.py) that
+ * point at the exact cell that is wrong, so it can be fixed while typing. They never
+ * decide anything: on import, the Python worker validates every row again and is the
+ * only code that writes prices.
  */
 
 export const COLUMNS = ["date", "symbol", "name", "sector", "open", "high", "low", "close", "volume"] as const;
@@ -70,7 +71,7 @@ export function parseCsvText(text: string): string[][] {
     record.push(field);
     records.push(record);
   }
-  // Blank lines are ignored, as the server does.
+  // Blank lines are ignored, as the importer does.
   return records.filter((r) => r.some((value) => value.trim() !== ""));
 }
 
@@ -164,7 +165,7 @@ function checkRow(cells: string[]): RowProblem[] {
 
 /**
  * Problems per row id. Rows that are blank are ignored (they are dropped on export).
- * Repeats of a (symbol, date) follow the server: an exact copy is a duplicate, and rows
+ * Repeats of a (symbol, date) follow the importer: an exact copy is a duplicate, and rows
  * that disagree are all flagged because the import can't tell which one is right.
  */
 export function validateSheet(rows: SheetRow[]): Map<number, RowProblem[]> {

@@ -6,6 +6,9 @@ export interface AppConfig {
   sessionTtlSeconds: number;
   cookieSecure: boolean;
   corsOrigins: string[];
+  /** The Python import worker (importer/app.py) that processes uploaded files. */
+  importerUrl: string;
+  importerSecret: string;
 }
 
 function required(name: string): string {
@@ -19,6 +22,8 @@ export function loadConfig(): AppConfig {
   const isProduction = process.env.NODE_ENV === 'production';
   const jwtSecret = required('JWT_SECRET');
   if (jwtSecret.length < 32) throw new Error('JWT_SECRET must be at least 32 characters');
+  const importerSecret = required('IMPORTER_SECRET');
+  if (importerSecret.length < 32) throw new Error('IMPORTER_SECRET must be at least 32 characters');
 
   return {
     port: Number(process.env.PORT ?? 4000),
@@ -31,6 +36,8 @@ export function loadConfig(): AppConfig {
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean),
+    importerUrl: (isProduction ? required('IMPORTER_URL') : (process.env.IMPORTER_URL ?? 'http://localhost:5000')).replace(/\/$/, ''),
+    importerSecret,
   };
 }
 
