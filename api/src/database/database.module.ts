@@ -1,4 +1,4 @@
-import { Global, Inject, Injectable, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { Global, Inject, Injectable, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
 import pg from 'pg';
 import { APP_CONFIG, type AppConfig, loadConfig } from '../config.js';
 
@@ -26,8 +26,20 @@ class PoolShutdown implements OnApplicationShutdown {
     {
       provide: PG_POOL,
       inject: [APP_CONFIG],
-      // Small pool: on serverless hosts each instance holds its own connections.
-      useFactory: (config: AppConfig) => new pg.Pool({ connectionString: config.databaseUrl, max: 5 }),
+      useFactory: (config: AppConfig) => {
+        const pool = new pg.Pool({
+          connectionString: config.databaseUrl,
+          // Small pool: on serverless hosts each instance holds its own connections.
+          max: 5,
+          // Fail with a logged error instead of hanging when the database can't be reached.
+          connectionTimeoutMillis: 10_000,
+          idleTimeoutMillis: 30_000,
+          query_timeout: 20_000,
+        });
+        // An idle client losing its connection must be logged, not crash the process.
+        pool.on('error', (error) => new Logger('Database').error(`idle connection error: ${error.message}`));
+        return pool;
+      },
     },
     PoolShutdown,
   ],

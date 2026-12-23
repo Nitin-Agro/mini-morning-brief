@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { waitUntil } from '@vercel/functions';
 import type pg from 'pg';
 import { pageMeta, type PaginationQueryDto } from '../common/pagination.js';
@@ -33,6 +33,9 @@ export class ImportsService {
 
   /** Stores the upload as a queued job and hands it to the worker after the response is sent. */
   async enqueue(userId: string, fileName: string, content: string): Promise<ImportJobDto> {
+    if (!this.config.importer) {
+      throw new ServiceUnavailableException('Importing is not set up on this server yet. Please try again later.');
+    }
     const { rows } = await this.db.query<ImportJobDto>(
       `INSERT INTO import_runs (source, trigger, status, file_name, requested_by, payload)
        VALUES ('upload', 'upload', 'queued', $1, $2, $3)
@@ -47,15 +50,21 @@ export class ImportsService {
 
   /** Asks the Python worker to run the job. If it can't be reached, the job fails with a clear message. */
   async dispatch(id: number): Promise<void> {
+    const importer = this.config.importer;
     try {
-      const response = await fetch(`${this.config.importerUrl}/run`, {
+      if (!importer) throw new Error('IMPORTER_URL or IMPORTER_SECRET is not set');
+      this.logger.log(`sending job ${id} to ${importer.url}/run`);
+      const response = await fetch(`${importer.url}/run`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.config.importerSecret}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${importer.secret}` },
         body: JSON.stringify({ jobId: id }),
         signal: AbortSignal.timeout(WORKER_TIMEOUT_MS),
       });
-      if (response.ok) return;
-      this.logger.error(`import worker answered ${response.status} for job ${id}`);
+      if (response.ok) {
+        this.logger.log(`job ${id}: worker answered ${(await response.text()).slice(0, 200)}`);
+        return;
+      }
+      this.logger.error(`job ${id}: worker answered ${response.status} ${(await response.text()).slice(0, 200)}`);
     } catch (error) {
       this.logger.error(`import worker unreachable for job ${id}`, error as Error);
     }

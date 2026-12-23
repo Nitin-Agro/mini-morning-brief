@@ -2,7 +2,7 @@ import type pg from 'pg';
 import type { AppConfig } from '../config.js';
 import { ImportsService, WORKER_UNREACHABLE } from './imports.service.js';
 
-const config = { importerUrl: 'http://worker.test', importerSecret: 's'.repeat(32) } as AppConfig;
+const config = { importer: { url: 'http://worker.test', secret: 's'.repeat(32) } } as AppConfig;
 
 function setup() {
   const query = vi.fn().mockResolvedValue({ rows: [], rowCount: 0 });
