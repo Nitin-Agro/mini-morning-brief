@@ -9,7 +9,7 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
+import { RateLimit } from '../common/rate-limit.js';
 import type { CookieOptions, Response } from 'express';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { LoginDto, RegisterDto, UserDto } from './auth.dto.js';
@@ -17,7 +17,7 @@ import { CurrentUser, Public, SESSION_COOKIE, type SessionUser } from './auth.gu
 import { AuthService } from './auth.service.js';
 
 // Tighter limit on credential endpoints to slow down password guessing.
-const AUTH_THROTTLE = { default: { limit: 10, ttl: 60_000 } };
+const AUTH_LIMIT = { limit: 10, ttl: 60_000 };
 
 @ApiTags('auth')
 @Controller('auth')
@@ -28,7 +28,7 @@ export class AuthController {
   ) {}
 
   @Public()
-  @Throttle(AUTH_THROTTLE)
+  @RateLimit(AUTH_LIMIT)
   @Post('register')
   @ApiOperation({ summary: 'Create an account and start a session' })
   @ApiCreatedResponse({ type: UserDto })
@@ -41,7 +41,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle(AUTH_THROTTLE)
+  @RateLimit(AUTH_LIMIT)
   @Post('login')
   @HttpCode(200)
   @ApiOperation({ summary: 'Sign in; sets an httpOnly session cookie' })

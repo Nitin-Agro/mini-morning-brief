@@ -1,9 +1,9 @@
 import { Controller, Get, Inject, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { SkipThrottle, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import type pg from 'pg';
 import { AuthModule } from './auth/auth.module.js';
+import { RateLimitGuard, SkipRateLimit } from './common/rate-limit.js';
 import { Public } from './auth/auth.guard.js';
 import { BriefController } from './brief/brief.controller.js';
 import { BriefRepository } from './brief/brief.repository.js';
@@ -21,7 +21,7 @@ class HealthController {
   constructor(@Inject(PG_POOL) private readonly db: pg.Pool) {}
 
   @Public()
-  @SkipThrottle()
+  @SkipRateLimit()
   @Get()
   @ApiOperation({ summary: 'Liveness and database check' })
   @ApiOkResponse({ schema: { example: { status: 'ok', database: 'up' } } })
@@ -32,12 +32,8 @@ class HealthController {
 }
 
 @Module({
-  imports: [
-    DatabaseModule,
-    ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 300 }] }),
-    AuthModule,
-  ],
+  imports: [DatabaseModule, AuthModule],
   controllers: [HealthController, InstrumentsController, WatchlistController, BriefController, ImportsController],
-  providers: [WatchlistService, BriefRepository, BriefService, ImportsService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [WatchlistService, BriefRepository, BriefService, ImportsService, { provide: APP_GUARD, useClass: RateLimitGuard }],
 })
 export class AppModule {}

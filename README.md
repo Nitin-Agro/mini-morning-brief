@@ -266,7 +266,7 @@ Pushing to `main` redeploys all three projects automatically.
 - **End-to-end tests:** Playwright tests for the main flow in CI. I checked it by hand at desktop and phone sizes, but it isn't automated yet.
 - **API integration tests:** run the controllers against a throwaway Postgres (Testcontainers). Right now only the engine and the importer have automated tests.
 - **Refresh tokens:** rotation plus a server-side session table, so a session can be revoked before it expires. Today, signing out clears the cookie, but a copied token stays valid until it expires (24 hours).
-- **Shared rate-limit store:** a Redis-backed throttler, because the in-memory one is per instance on serverless. Also, because the web app proxies to the API, the API may see the proxy's IP rather than each user's, so limits would need to be keyed per user.
+- **Shared rate-limit store:** back the rate limiter ([`rate-limit.ts`](api/src/common/rate-limit.ts)) with Redis, because its in-memory counts are per instance on serverless. Also, because the web app proxies to the API, the API may see the proxy's IP rather than each user's, so limits would need to be keyed per user.
 - **Brief history:** store a snapshot of each day's brief, so it can be audited even after the source data is corrected.
 - **Scheduled import:** a cron job that picks up a new file each evening, with alerts when the number of skipped rows jumps.
 

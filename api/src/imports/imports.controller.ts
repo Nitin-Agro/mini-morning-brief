@@ -23,7 +23,7 @@ import {
   ApiPayloadTooLargeResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
+import { RateLimit } from '../common/rate-limit.js';
 import { CurrentUser, SESSION_COOKIE, type SessionUser } from '../auth/auth.guard.js';
 import { PaginationQueryDto } from '../common/pagination.js';
 import { ImportFileDto, ImportJobDetailDto, ImportJobDto, ImportJobPageDto } from './imports.dto.js';
@@ -48,7 +48,7 @@ export class ImportsController {
 
   @Post()
   @HttpCode(202)
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RateLimit({ limit: 10, ttl: 60_000 })
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1 } }))
   @ApiOperation({
     summary: 'Upload a price CSV; it is imported as a background job',
